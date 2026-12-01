@@ -2,11 +2,10 @@ package collector
 
 import (
 	"encoding/json"
+	"log/slog"
 	"time"
 
 	"github.com/btcsuite/btcd/rpcclient"
-	"github.com/go-kit/kit/log"
-	"github.com/go-kit/kit/log/level"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
@@ -15,7 +14,7 @@ type rpcCollector struct {
 	activeCalls     *prometheus.Desc
 	totalCalls      *prometheus.Desc
 	totalCallsByCmd *prometheus.Desc
-	logger          log.Logger
+	logger          *slog.Logger
 	collector       string
 }
 
@@ -31,7 +30,7 @@ type rpcInfo struct {
 	Commands       []rpcMethodInfo `json:"commands"`
 }
 
-func NewRpcCollector(rpcClient *rpcclient.Client, logger log.Logger) *rpcCollector {
+func NewRpcCollector(rpcClient *rpcclient.Client, logger *slog.Logger) *rpcCollector {
 	return &rpcCollector{
 		client:    rpcClient,
 		logger:    logger,
@@ -62,22 +61,14 @@ func (c *rpcCollector) Collect(ch chan<- prometheus.Metric) {
 
 	rawRpcInfo, err := c.client.RawRequest("getrpcinfo", nil)
 	if err != nil {
-		level.Error(c.logger).Log(
-			"msg", "Failed to get RPC info",
-			"err", err,
-			"method", "getrpcinfo",
-		)
+		c.logger.Error("Failed to get RPC info", "err", err, "method", "getrpcinfo")
 		ch <- prometheus.MustNewConstMetric(collectError, prometheus.GaugeValue, 1, c.collector)
 		return
 	}
 
 	var getRpcInfo rpcInfo
 	if err := json.Unmarshal(rawRpcInfo, &getRpcInfo); err != nil {
-		level.Error(c.logger).Log(
-			"msg", "Failed to unmarshal RPC info",
-			"err", err,
-			"method", "json.Unmarshal",
-		)
+		c.logger.Error("Failed to unmarshal RPC info", "err", err, "method", "json.Unmarshal")
 		ch <- prometheus.MustNewConstMetric(collectError, prometheus.GaugeValue, 1, c.collector)
 		return
 	}

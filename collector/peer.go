@@ -2,11 +2,10 @@ package collector
 
 import (
 	"encoding/json"
+	"log/slog"
 	"time"
 
 	"github.com/btcsuite/btcd/rpcclient"
-	"github.com/go-kit/kit/log"
-	"github.com/go-kit/kit/log/level"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
@@ -21,7 +20,7 @@ type peerCollector struct {
 	averagePingByConnection *prometheus.Desc
 	minPingSeconds          *prometheus.Desc
 	maxPingSeconds          *prometheus.Desc
-	logger                  log.Logger
+	logger                  *slog.Logger
 	collector               string
 }
 
@@ -38,7 +37,7 @@ type peerInfo struct {
 	MinPingTime    float64 `json:"minping"`
 }
 
-func NewPeerCollector(rpcClient *rpcclient.Client, logger log.Logger) *peerCollector {
+func NewPeerCollector(rpcClient *rpcclient.Client, logger *slog.Logger) *peerCollector {
 	return &peerCollector{
 		client:    rpcClient,
 		logger:    logger,
@@ -99,22 +98,14 @@ func (c *peerCollector) Collect(ch chan<- prometheus.Metric) {
 
 	rawPeerInfo, err := c.client.RawRequest("getpeerinfo", nil)
 	if err != nil {
-		level.Error(c.logger).Log(
-			"msg", "Failed to get peer info",
-			"err", err,
-			"method", "getpeerinfo",
-		)
+		c.logger.Error("Failed to get peer info", "err", err, "method", "getpeerinfo")
 		ch <- prometheus.MustNewConstMetric(collectError, prometheus.GaugeValue, 1, c.collector)
 		return
 	}
 
 	var peers []peerInfo
 	if err := json.Unmarshal(rawPeerInfo, &peers); err != nil {
-		level.Error(c.logger).Log(
-			"msg", "Failed to unmarshal peer info",
-			"err", err,
-			"method", "json.Unmarshal",
-		)
+		c.logger.Error("Failed to unmarshal peer info", "err", err, "method", "json.Unmarshal")
 		ch <- prometheus.MustNewConstMetric(collectError, prometheus.GaugeValue, 1, c.collector)
 		return
 	}

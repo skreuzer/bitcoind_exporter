@@ -1,11 +1,10 @@
 package collector
 
 import (
+	"log/slog"
 	"time"
 
 	"github.com/btcsuite/btcd/rpcclient"
-	"github.com/go-kit/kit/log"
-	"github.com/go-kit/kit/log/level"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
@@ -18,11 +17,11 @@ type blockChainCollector struct {
 	initialBlockDownload *prometheus.Desc
 	verificationProgress *prometheus.Desc
 	pruned               *prometheus.Desc
-	logger               log.Logger
+	logger               *slog.Logger
 	collector            string
 }
 
-func NewBlockChainCollector(rpcClient *rpcclient.Client, logger log.Logger) *blockChainCollector {
+func NewBlockChainCollector(rpcClient *rpcclient.Client, logger *slog.Logger) *blockChainCollector {
 
 	return &blockChainCollector{
 		client:    rpcClient,
@@ -74,11 +73,7 @@ func (c *blockChainCollector) Collect(ch chan<- prometheus.Metric) {
 
 	getBlockChainInfo, err := c.client.GetBlockChainInfo()
 	if err != nil {
-		level.Error(c.logger).Log(
-			"msg", "Failed to get blockchain info",
-			"err", err,
-			"method", "GetBlockChainInfo",
-		)
+		c.logger.Error("Failed to get blockchain info", "err", err, "method", "GetBlockChainInfo")
 		ch <- prometheus.MustNewConstMetric(collectError, prometheus.GaugeValue, 1, c.collector)
 		return
 	}

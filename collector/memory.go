@@ -2,11 +2,10 @@ package collector
 
 import (
 	"encoding/json"
+	"log/slog"
 	"time"
 
 	"github.com/btcsuite/btcd/rpcclient"
-	"github.com/go-kit/kit/log"
-	"github.com/go-kit/kit/log/level"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
@@ -18,7 +17,7 @@ type memoryCollector struct {
 	usedBlockTree *prometheus.Desc
 	usedTxIndex   *prometheus.Desc
 	usedSlab      *prometheus.Desc
-	logger        log.Logger
+	logger        *slog.Logger
 	collector     string
 }
 
@@ -28,7 +27,7 @@ type memoryInfo struct {
 	Used      map[string]int64 `json:"used"`
 }
 
-func NewMemoryCollector(rpcClient *rpcclient.Client, logger log.Logger) *memoryCollector {
+func NewMemoryCollector(rpcClient *rpcclient.Client, logger *slog.Logger) *memoryCollector {
 	return &memoryCollector{
 		client:    rpcClient,
 		logger:    logger,
@@ -74,21 +73,13 @@ func (c *memoryCollector) Collect(ch chan<- prometheus.Metric) {
 
 	rawMemoryInfo, err := c.client.RawRequest("getmemoryinfo", nil)
 	if err != nil {
-		level.Error(c.logger).Log(
-			"msg", "Failed to get memory info",
-			"err", err,
-			"method", "getmemoryinfo",
-		)
+		c.logger.Error("Failed to get memory info", "err", err, "method", "getmemoryinfo")
 		ch <- prometheus.MustNewConstMetric(collectError, prometheus.GaugeValue, 1, c.collector)
 		return
 	}
 	var getMemoryInfo memoryInfo
 	if err := json.Unmarshal(rawMemoryInfo, &getMemoryInfo); err != nil {
-		level.Error(c.logger).Log(
-			"msg", "Failed to unmarshal memory info",
-			"err", err,
-			"method", "json.Unmarshal",
-		)
+		c.logger.Error("Failed to unmarshal memory info", "err", err, "method", "json.Unmarshal")
 		ch <- prometheus.MustNewConstMetric(collectError, prometheus.GaugeValue, 1, c.collector)
 		return
 	}
