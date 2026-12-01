@@ -2,29 +2,28 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
+	"github.com/alecthomas/kingpin/v2"
 	"github.com/btcsuite/btcd/rpcclient"
-	"github.com/go-kit/kit/log"
-	"github.com/go-kit/kit/log/level"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/prometheus/common/promslog"
+	"github.com/prometheus/common/promslog/flag"
 	"github.com/prometheus/common/version"
+	"github.com/prometheus/exporter-toolkit/web"
+	webflag "github.com/prometheus/exporter-toolkit/web/kingpinflag"
 	"github.com/skreuzer/bitcoind_exporter/collector"
-	kingpin "gopkg.in/alecthomas/kingpin.v2"
 )
 
 var (
-	logger = level.NewFilter(log.NewLogfmtLogger(os.Stderr), level.AllowInfo())
-
-	listenAddress = kingpin.Flag(
-		"web.listen-address",
-		"Address on which to expose metrics and web interface.",
-	).Default(":9960").String()
+	toolkitFlags = webflag.AddFlags(kingpin.CommandLine, ":9960")
 
 	metricsPath = kingpin.Flag(
 		"web.telemetry-path",
@@ -118,12 +117,20 @@ var (
 )
 
 func main() {
+	os.Exit(run())
+}
+
+func run() int {
+	promslogConfig := &promslog.Config{}
+	flag.AddFlags(kingpin.CommandLine, promslogConfig)
 	kingpin.Version(version.Print("bitcoind_exporter"))
 	kingpin.HelpFlag.Short('h')
 	kingpin.Parse()
 
-	level.Info(logger).Log("msg", "Starting bitcoind_exporter", "version", version.Info())
-	level.Info(logger).Log("msg", "Build context", "build_context", version.BuildContext())
+	logger := promslog.New(promslogConfig)
+
+	logger.Info("Starting bitcoind_exporter", "version", version.Info())
+	logger.Info("Build context", "build_context", version.BuildContext())
 
 	// Log enabled collectors
 	var enabledCollectors []string
@@ -160,7 +167,7 @@ func main() {
 	if *collectorBlockStats {
 		enabledCollectors = append(enabledCollectors, "blockstats")
 	}
-	level.Info(logger).Log("msg", "Enabled collectors", "collectors", strings.Join(enabledCollectors, ", "))
+	logger.Info("Enabled collectors", "collectors", strings.Join(enabledCollectors, ", "))
 
 	rpcClientConfig := &rpcclient.ConnConfig{
 		Host:         *rpcServer,
@@ -174,18 +181,18 @@ func main() {
 		if *rpcCaCert != "" {
 			certPEM, err := os.ReadFile(*rpcCaCert)
 			if err != nil {
-				level.Error(logger).Log("err", err, "msg", "Failed to read CA certificate file")
-				os.Exit(1)
+				logger.Error("Failed to read CA certificate file", "err", err)
+				return 1
 			}
 			rpcClientConfig.Certificates = certPEM
-			level.Info(logger).Log("msg", "Loaded CA certificate", "path", *rpcCaCert)
+			logger.Info("Loaded CA certificate", "path", *rpcCaCert)
 		}
 	}
 
 	client, err := rpcclient.New(rpcClientConfig, nil)
 	if err != nil {
-		level.Error(logger).Log("err", err, "msg", "Failed to create RPC client")
-		os.Exit(1)
+		logger.Error("Failed to create RPC client", "err", err)
+		return 1
 	}
 	defer client.Shutdown()
 
@@ -230,37 +237,51 @@ func main() {
 		gatherers = append(gatherers, prometheus.DefaultGatherer)
 	}
 
-	// Setup HTTP server
-	server := &http.Server{
-		Addr:    *listenAddress,
-		Handler: nil,
-	}
+	mux := http.NewServeMux()
+	mux.Handle(*metricsPath, promhttp.HandlerFor(gatherers, promhttp.HandlerOpts{}))
 
-	// Setup routes
-	http.Handle(*metricsPath, promhttp.HandlerFor(gatherers, promhttp.HandlerOpts{}))
-	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`<head><title>Bitcoin Daemon Exporter</title></head>
-                        <body><h1>Bitcoind Exporter</h1>
-                        <p><a href="` + *metricsPath + `">Metrics</a></p>
-                        </body></html>`))
+	landingPage, err := web.NewLandingPage(web.LandingConfig{
+		Name:        "bitcoind_exporter",
+		Description: "Prometheus exporter for bitcoind metrics",
+		Version:     version.Info(),
+		Links: []web.LandingLinks{
+			{
+				Address: *metricsPath,
+				Text:    "Metrics",
+			},
+		},
 	})
+	if err != nil {
+		logger.Error("Failed to create landing page", "err", err)
+		return 1
+	}
+	mux.Handle("/", landingPage)
 
-	// Handle graceful shutdown
+	server := &http.Server{Handler: mux}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	serverErr := make(chan error, 1)
 	go func() {
-		sigchan := make(chan os.Signal, 1)
-		signal.Notify(sigchan, syscall.SIGINT, syscall.SIGTERM)
-		<-sigchan
-		level.Info(logger).Log("msg", "Shutting down server...")
-		if err := server.Shutdown(context.Background()); err != nil {
-			level.Error(logger).Log("msg", "Server shutdown error", "err", err)
-		}
-		client.Shutdown()
-		os.Exit(0)
+		serverErr <- web.ListenAndServe(server, toolkitFlags, logger)
 	}()
 
-	level.Info(logger).Log("msg", "Listening on", "address", *listenAddress)
-	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		level.Error(logger).Log("msg", "Server error", "err", err)
-		os.Exit(1)
+	select {
+	case err := <-serverErr:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("Server error", "err", err)
+			return 1
+		}
+		return 0
+	case <-ctx.Done():
+		logger.Info("Shutting down server...")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			logger.Error("Server shutdown error", "err", err)
+			return 1
+		}
+		return 0
 	}
 }

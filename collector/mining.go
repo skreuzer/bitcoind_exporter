@@ -1,11 +1,10 @@
 package collector
 
 import (
+	"log/slog"
 	"time"
 
 	"github.com/btcsuite/btcd/rpcclient"
-	"github.com/go-kit/kit/log"
-	"github.com/go-kit/kit/log/level"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
@@ -16,11 +15,11 @@ type miningCollector struct {
 	currentBlockWeight *prometheus.Desc
 	currentBlockTx     *prometheus.Desc
 	pooledTx           *prometheus.Desc
-	logger             log.Logger
+	logger             *slog.Logger
 	collector          string
 }
 
-func NewMiningCollector(rpcClient *rpcclient.Client, logger log.Logger) *miningCollector {
+func NewMiningCollector(rpcClient *rpcclient.Client, logger *slog.Logger) *miningCollector {
 	return &miningCollector{
 		client:    rpcClient,
 		logger:    logger,
@@ -61,11 +60,7 @@ func (c *miningCollector) Collect(ch chan<- prometheus.Metric) {
 
 	getMiningInfo, err := c.client.GetMiningInfo()
 	if err != nil {
-		level.Error(c.logger).Log(
-			"msg", "Failed to get mining info",
-			"err", err,
-			"method", "GetMiningInfo",
-		)
+		c.logger.Error("Failed to get mining info", "err", err, "method", "GetMiningInfo")
 		ch <- prometheus.MustNewConstMetric(collectError, prometheus.GaugeValue, 1, c.collector)
 		return
 	}

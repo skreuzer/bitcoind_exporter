@@ -2,18 +2,17 @@ package collector
 
 import (
 	"encoding/json"
+	"log/slog"
 	"time"
 
 	"github.com/btcsuite/btcd/rpcclient"
-	"github.com/go-kit/kit/log"
-	"github.com/go-kit/kit/log/level"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
 type memPoolCollector struct {
 	client       *rpcclient.Client
 	txnCount     *prometheus.Desc
-	logger       log.Logger
+	logger       *slog.Logger
 	collector    string
 	sizeBytes    *prometheus.Desc
 	usage        *prometheus.Desc
@@ -29,7 +28,7 @@ type mempoolInfo struct {
 	MempoolMinFee float64 `json:"mempoolminfee"`
 }
 
-func NewMemPoolCollector(rpcClient *rpcclient.Client, logger log.Logger) *memPoolCollector {
+func NewMemPoolCollector(rpcClient *rpcclient.Client, logger *slog.Logger) *memPoolCollector {
 
 	return &memPoolCollector{
 		client:    rpcClient,
@@ -71,21 +70,13 @@ func (c *memPoolCollector) Collect(ch chan<- prometheus.Metric) {
 
 	rawMempoolInfo, err := c.client.RawRequest("getmempoolinfo", nil)
 	if err != nil {
-		level.Error(c.logger).Log(
-			"msg", "Failed to get mempool info",
-			"err", err,
-			"method", "getmempoolinfo",
-		)
+		c.logger.Error("Failed to get mempool info", "err", err, "method", "getmempoolinfo")
 		ch <- prometheus.MustNewConstMetric(collectError, prometheus.GaugeValue, 1, c.collector)
 		return
 	}
 	var getMempoolInfo mempoolInfo
 	if err := json.Unmarshal(rawMempoolInfo, &getMempoolInfo); err != nil {
-		level.Error(c.logger).Log(
-			"msg", "Failed to unmarshal mempool info",
-			"err", err,
-			"method", "json.Unmarshal",
-		)
+		c.logger.Error("Failed to unmarshal mempool info", "err", err, "method", "json.Unmarshal")
 		ch <- prometheus.MustNewConstMetric(collectError, prometheus.GaugeValue, 1, c.collector)
 		return
 	}

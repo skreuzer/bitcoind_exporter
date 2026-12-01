@@ -2,19 +2,18 @@ package collector
 
 import (
 	"encoding/json"
+	"log/slog"
 	"strconv"
 	"time"
 
 	"github.com/btcsuite/btcd/rpcclient"
-	"github.com/go-kit/kit/log"
-	"github.com/go-kit/kit/log/level"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
 type versionCollector struct {
 	client      *rpcclient.Client
 	versionInfo *prometheus.Desc
-	logger      log.Logger
+	logger      *slog.Logger
 	collector   string
 }
 
@@ -24,7 +23,7 @@ type getNetworkInfoResult struct {
 	ProtocolVersion int    `json:"protocolversion"`
 }
 
-func NewVersionCollector(rpcClient *rpcclient.Client, logger log.Logger) *versionCollector {
+func NewVersionCollector(rpcClient *rpcclient.Client, logger *slog.Logger) *versionCollector {
 	return &versionCollector{
 		client:    rpcClient,
 		logger:    logger,
@@ -45,22 +44,14 @@ func (c *versionCollector) Collect(ch chan<- prometheus.Metric) {
 
 	rawNetworkInfo, err := c.client.RawRequest("getnetworkinfo", nil)
 	if err != nil {
-		level.Error(c.logger).Log(
-			"msg", "Failed to get network info",
-			"err", err,
-			"method", "getnetworkinfo",
-		)
+		c.logger.Error("Failed to get network info", "err", err, "method", "getnetworkinfo")
 		ch <- prometheus.MustNewConstMetric(collectError, prometheus.GaugeValue, 1, c.collector)
 		return
 	}
 
 	var networkInfo getNetworkInfoResult
 	if err := json.Unmarshal(rawNetworkInfo, &networkInfo); err != nil {
-		level.Error(c.logger).Log(
-			"msg", "Failed to unmarshal network info",
-			"err", err,
-			"method", "json.Unmarshal",
-		)
+		c.logger.Error("Failed to unmarshal network info", "err", err, "method", "json.Unmarshal")
 		ch <- prometheus.MustNewConstMetric(collectError, prometheus.GaugeValue, 1, c.collector)
 		return
 	}

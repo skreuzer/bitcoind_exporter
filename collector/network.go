@@ -2,9 +2,8 @@ package collector
 
 import (
 	"github.com/btcsuite/btcd/rpcclient"
-	"github.com/go-kit/kit/log"
-	"github.com/go-kit/kit/log/level"
 	"github.com/prometheus/client_golang/prometheus"
+	"log/slog"
 	"time"
 )
 
@@ -13,11 +12,11 @@ type networkCollector struct {
 	connectionCount *prometheus.Desc
 	netSentBytes    *prometheus.Desc
 	netRecvBytes    *prometheus.Desc
-	logger          log.Logger
+	logger          *slog.Logger
 	collector       string
 }
 
-func NewNetworkCollector(rpcClient *rpcclient.Client, logger log.Logger) *networkCollector {
+func NewNetworkCollector(rpcClient *rpcclient.Client, logger *slog.Logger) *networkCollector {
 
 	return &networkCollector{
 		client:    rpcClient,
@@ -49,11 +48,7 @@ func (c *networkCollector) Collect(ch chan<- prometheus.Metric) {
 
 	getNetTotals, err := c.client.GetNetTotals()
 	if err != nil {
-		level.Error(c.logger).Log(
-			"msg", "Failed to get network totals",
-			"err", err,
-			"method", "GetNetTotals",
-		)
+		c.logger.Error("Failed to get network totals", "err", err, "method", "GetNetTotals")
 		ch <- prometheus.MustNewConstMetric(collectError, prometheus.GaugeValue, 1, c.collector)
 		return
 	}
@@ -62,11 +57,7 @@ func (c *networkCollector) Collect(ch chan<- prometheus.Metric) {
 
 	getConnectionCount, err := c.client.GetConnectionCount()
 	if err != nil {
-		level.Error(c.logger).Log(
-			"msg", "Failed to get connection count",
-			"err", err,
-			"method", "GetConnectionCount",
-		)
+		c.logger.Error("Failed to get connection count", "err", err, "method", "GetConnectionCount")
 		ch <- prometheus.MustNewConstMetric(collectError, prometheus.GaugeValue, 1, c.collector)
 		return
 	}

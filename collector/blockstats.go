@@ -2,40 +2,39 @@ package collector
 
 import (
 	"encoding/json"
+	"log/slog"
 	"time"
 
 	"github.com/btcsuite/btcd/rpcclient"
-	"github.com/go-kit/kit/log"
-	"github.com/go-kit/kit/log/level"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
 type blockStatsCollector struct {
-	rpcClient           *rpcclient.Client
-	utxoIncrease        *prometheus.Desc
-	utxoSizeIncrease    *prometheus.Desc
-	totalFee            *prometheus.Desc
-	totalOut            *prometheus.Desc
-	totalIn             *prometheus.Desc
-	totalSubsidy        *prometheus.Desc
-	transactions        *prometheus.Desc
-	height              *prometheus.Desc
-	logger              log.Logger
-	collector           string
+	rpcClient        *rpcclient.Client
+	utxoIncrease     *prometheus.Desc
+	utxoSizeIncrease *prometheus.Desc
+	totalFee         *prometheus.Desc
+	totalOut         *prometheus.Desc
+	totalIn          *prometheus.Desc
+	totalSubsidy     *prometheus.Desc
+	transactions     *prometheus.Desc
+	height           *prometheus.Desc
+	logger           *slog.Logger
+	collector        string
 }
 
 type blockStatsInfo struct {
-	Height        int64   `json:"height"`
-	UtxoIncrease  int64   `json:"utxo_increase"`
-	UtxoSizeInc   int64   `json:"utxo_size_inc"`
-	TotalFee      float64 `json:"total_fee"`
-	TotalOut      float64 `json:"total_out"`
-	TotalIn       float64 `json:"total_in"`
-	TotalSubsidy  float64 `json:"total_subsidy"`
-	Transactions  int64   `json:"txs"`
+	Height       int64   `json:"height"`
+	UtxoIncrease int64   `json:"utxo_increase"`
+	UtxoSizeInc  int64   `json:"utxo_size_inc"`
+	TotalFee     float64 `json:"total_fee"`
+	TotalOut     float64 `json:"total_out"`
+	TotalIn      float64 `json:"total_in"`
+	TotalSubsidy float64 `json:"total_subsidy"`
+	Transactions int64   `json:"txs"`
 }
 
-func NewBlockStatsCollector(rpcClient *rpcclient.Client, logger log.Logger) *blockStatsCollector {
+func NewBlockStatsCollector(rpcClient *rpcclient.Client, logger *slog.Logger) *blockStatsCollector {
 	return &blockStatsCollector{
 		rpcClient: rpcClient,
 		logger:    logger,
@@ -92,11 +91,7 @@ func (c *blockStatsCollector) Collect(ch chan<- prometheus.Metric) {
 	// Get the best block hash to get stats for the latest block
 	bestBlockHash, err := c.rpcClient.GetBestBlockHash()
 	if err != nil {
-		level.Error(c.logger).Log(
-			"msg", "Failed to get best block hash",
-			"err", err,
-			"method", "GetBestBlockHash",
-		)
+		c.logger.Error("Failed to get best block hash", "err", err, "method", "GetBestBlockHash")
 		ch <- prometheus.MustNewConstMetric(collectError, prometheus.GaugeValue, 1, c.collector)
 		return
 	}
@@ -104,32 +99,20 @@ func (c *blockStatsCollector) Collect(ch chan<- prometheus.Metric) {
 	// Get block stats for the latest block
 	hashBytes, err := json.Marshal(bestBlockHash.String())
 	if err != nil {
-		level.Error(c.logger).Log(
-			"msg", "Failed to marshal block hash",
-			"err", err,
-			"method", "json.Marshal",
-		)
+		c.logger.Error("Failed to marshal block hash", "err", err, "method", "json.Marshal")
 		ch <- prometheus.MustNewConstMetric(collectError, prometheus.GaugeValue, 1, c.collector)
 		return
 	}
 	rawBlockStats, err := c.rpcClient.RawRequest("getblockstats", []json.RawMessage{hashBytes})
 	if err != nil {
-		level.Error(c.logger).Log(
-			"msg", "Failed to get block stats",
-			"err", err,
-			"method", "getblockstats",
-		)
+		c.logger.Error("Failed to get block stats", "err", err, "method", "getblockstats")
 		ch <- prometheus.MustNewConstMetric(collectError, prometheus.GaugeValue, 1, c.collector)
 		return
 	}
 
 	var getBlockStats blockStatsInfo
 	if err := json.Unmarshal(rawBlockStats, &getBlockStats); err != nil {
-		level.Error(c.logger).Log(
-			"msg", "Failed to unmarshal block stats",
-			"err", err,
-			"method", "json.Unmarshal",
-		)
+		c.logger.Error("Failed to unmarshal block stats", "err", err, "method", "json.Unmarshal")
 		ch <- prometheus.MustNewConstMetric(collectError, prometheus.GaugeValue, 1, c.collector)
 		return
 	}

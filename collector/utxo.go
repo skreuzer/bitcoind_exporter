@@ -1,11 +1,10 @@
 package collector
 
 import (
+	"log/slog"
 	"time"
 
 	"github.com/btcsuite/btcd/rpcclient"
-	"github.com/go-kit/kit/log"
-	"github.com/go-kit/kit/log/level"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
@@ -15,11 +14,11 @@ type utxoCollector struct {
 	utxoTotalAmount *prometheus.Desc
 	utxoDiskSize    *prometheus.Desc
 	utxoHeight      *prometheus.Desc
-	logger          log.Logger
+	logger          *slog.Logger
 	collector       string
 }
 
-func NewUtxoCollector(rpcClient *rpcclient.Client, logger log.Logger) *utxoCollector {
+func NewUtxoCollector(rpcClient *rpcclient.Client, logger *slog.Logger) *utxoCollector {
 	return &utxoCollector{
 		client:    rpcClient,
 		logger:    logger,
@@ -55,11 +54,7 @@ func (c *utxoCollector) Collect(ch chan<- prometheus.Metric) {
 
 	getUtxoSetInfo, err := c.client.GetTxOutSetInfo()
 	if err != nil {
-		level.Error(c.logger).Log(
-			"msg", "Failed to get UTXO set info",
-			"err", err,
-			"method", "GetTxOutSetInfo",
-		)
+		c.logger.Error("Failed to get UTXO set info", "err", err, "method", "GetTxOutSetInfo")
 		ch <- prometheus.MustNewConstMetric(collectError, prometheus.GaugeValue, 1, c.collector)
 		return
 	}
